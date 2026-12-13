@@ -1,0 +1,13 @@
+
+# Composer dependencies
+/vendor/
+
+# Environment and secret files
+.env
+.env.*
+
+# Database configuration containing credentials
+/config/database.php
+
+# Log files
+*.log

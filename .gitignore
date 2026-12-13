@@ -11,3 +11,12 @@
 
 # Log files
 *.log
+/vendor/
+
+.env
+.env.*
+
+/config/database.php
+/config/mail.php
+
+*.log

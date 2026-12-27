@@ -1,266 +1,208 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Applications</title>
+<?php
+session_start();
 
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: Arial, sans-serif;
-        }
+require_once '../config/database.php';
 
-        body {
-            background: #f4f6fa;
-            color: #263247;
-        }
+// Check applicant login
+if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'applicant') {
+    header('Location: ../login.php');
+    exit;
+}
 
-        .sidebar {
-            width: 240px;
-            height: 100vh;
-            background: #172b4d;
-            color: white;
-            position: fixed;
-            padding: 25px 18px;
-        }
+$applicantId = (int) $_SESSION['user_id'];
 
-        .sidebar h2 {
-            font-size: 20px;
-            margin-bottom: 35px;
-        }
+// Get success message
+$successMessage = '';
 
-        .sidebar a {
-            display: block;
-            color: #dce5f5;
-            text-decoration: none;
-            padding: 14px;
-            margin-bottom: 8px;
-            border-radius: 7px;
-        }
+if (isset($_SESSION['application_success'])) {
+    $successMessage = $_SESSION['application_success'];
+    unset($_SESSION['application_success']);
+}
 
-        .sidebar a:hover,
-        .sidebar a.active {
-            background: #315b9b;
-            color: white;
-        }
+// Get applicant's applications
+$stmt = $pdo->prepare("
+    SELECT
+        a.application_id,
+        a.application_date,
+        a.status,
+        a.remarks,
+        v.job_title,
+        v.department
+    FROM applications a
+    INNER JOIN vacancies v
+        ON a.vacancy_id = v.vacancy_id
+    WHERE a.applicant_id = ?
+    ORDER BY a.application_date DESC
+");
 
-        .main {
-            margin-left: 240px;
-            padding: 30px;
-        }
+$stmt->execute([$applicantId]);
+$applications = $stmt->fetchAll();
 
-        .header {
-            margin-bottom: 25px;
-        }
+// Count application statuses
+$totalApplications = count($applications);
 
-        .header h1 {
-            margin-bottom: 8px;
-        }
+$pageTitle = 'My Applications';
+$pageSubtitle = 'Track the progress of your job applications';
 
-        .header p {
-            color: #718096;
-        }
+include '../includes/header.php';
+include '../includes/sidebar.php';
+?>
 
-        .summary {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 20px;
-            margin-bottom: 25px;
-        }
+<div class="dashboard-section">
 
-        .summary-card {
-            background: white;
-            padding: 22px;
-            border-radius: 10px;
-        }
+    <?php if ($successMessage !== ''): ?>
 
-        .summary-card p {
-            color: #718096;
-            margin-bottom: 10px;
-        }
-
-        .summary-card h2 {
-            font-size: 28px;
-        }
-
-        .application-section {
-            background: white;
-            padding: 25px;
-            border-radius: 10px;
-        }
-
-        .application-section h2 {
-            margin-bottom: 20px;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        th, td {
-            padding: 15px;
-            text-align: left;
-            border-bottom: 1px solid #edf0f5;
-        }
-
-        th {
-            background: #f5f7fb;
-        }
-
-        .status {
-            display: inline-block;
-            padding: 7px 12px;
-            border-radius: 15px;
-            font-size: 12px;
-            font-weight: bold;
-        }
-
-        .review {
-            background: #fff1cc;
-            color: #946200;
-        }
-
-        .shortlisted {
-            background: #d9f5e5;
-            color: #187544;
-        }
-
-        .view-button {
-            display: inline-block;
-            background: #315b9b;
-            color: white;
-            text-decoration: none;
-            padding: 8px 13px;
-            border-radius: 5px;
-            font-size: 13px;
-        }
-
-        .bottom-link {
-            display: inline-block;
-            margin-top: 20px;
-            color: #315b9b;
-            text-decoration: none;
-        }
-
-        @media(max-width: 900px) {
-            .sidebar {
-                width: 100%;
-                height: auto;
-                position: relative;
-            }
-
-            .main {
-                margin-left: 0;
-            }
-
-            .summary {
-                grid-template-columns: 1fr;
-            }
-
-            .application-section {
-                overflow-x: auto;
-            }
-        }
-    </style>
-</head>
-
-<body>
-
-<div class="sidebar">
-    <h2>Job Tracking System</h2>
-
-    <a href="dashboard.php">Dashboard</a>
-    <a href="vacancies.php">Available Vacancies</a>
-    <a href="my_applications.php" class="active">My Applications</a>
-    <a href="application_status.php">Application Status</a>
-    <a href="profile.php">My Profile</a>
-    <a href="../logout.php">Logout</a>
-</div>
-
-<div class="main">
-
-    <div class="header">
-        <h1>My Applications</h1>
-        <p>View and manage your submitted job applications.</p>
-    </div>
-
-    <div class="summary">
-
-        <div class="summary-card">
-            <p>Total Applications</p>
-            <h2>02</h2>
+        <div class="alert alert-success">
+            <?php echo htmlspecialchars($successMessage); ?>
         </div>
 
-        <div class="summary-card">
-            <p>Shortlisted Applications</p>
-            <h2>01</h2>
+    <?php endif; ?>
+
+    <!-- Application Summary -->
+    <div class="card">
+
+        <div class="section-header">
+            <div>
+                <h3>Application Summary</h3>
+                <p>Overview of your submitted applications.</p>
+            </div>
+        </div>
+
+        <div class="dashboard-stats">
+
+            <div class="stat-card">
+                <div class="stat-info">
+                    <p>Total Applications</p>
+                    <h2><?php echo $totalApplications; ?></h2>
+                </div>
+                <div class="stat-icon">▣</div>
+            </div>
+
         </div>
 
     </div>
 
-    <div class="application-section">
+    <!-- Applications Table -->
+    <div class="card">
 
-        <h2>Application History</h2>
+        <div class="section-header">
+            <div>
+                <h3>My Applications</h3>
+                <p>Details and current progress of your applications.</p>
+            </div>
 
-        <table>
-            <thead>
-                <tr>
-                    <th>Application ID</th>
-                    <th>Vacancy</th>
-                    <th>Applied Date</th>
-                    <th>Department</th>
-                    <th>Status</th>
-                    <th>Action</th>
-                </tr>
-            </thead>
+            <a href="vacancies.php" class="btn btn-primary">
+                Browse Vacancies
+            </a>
+        </div>
 
-            <tbody>
+        <?php if (empty($applications)): ?>
 
-                <tr>
-                    <td>APP-001</td>
-                    <td>Information Technology Officer</td>
-                    <td>05 Nov 2026</td>
-                    <td>IT Division</td>
-                    <td>
-                        <span class="status shortlisted">Shortlisted</span>
-                    </td>
-                    <td>
-                        <a href="application_status.php" class="view-button">
-                            View
-                        </a>
-                    </td>
-                </tr>
+            <div class="empty-notifications">
 
-                <tr>
-                    <td>APP-002</td>
-                    <td>Management Assistant</td>
-                    <td>10 Nov 2026</td>
-                    <td>Administration</td>
-                    <td>
-                        <span class="status review">Under Review</span>
-                    </td>
-                    <td>
-                        <a href="application_status.php" class="view-button">
-                            View
-                        </a>
-                    </td>
-                </tr>
+                <h3>No Applications Found</h3>
 
-            </tbody>
-        </table>
+                <p>
+                    You have not submitted any job applications yet.
+                </p>
 
-        <a href="vacancies.php" class="bottom-link">
-            + Apply for Another Vacancy
-        </a>
+                <a href="vacancies.php" class="btn btn-primary">
+                    Explore Available Vacancies
+                </a>
+
+            </div>
+
+        <?php else: ?>
+
+            <div class="table-responsive">
+
+                <table class="data-table">
+
+                    <thead>
+                        <tr>
+                            <th>Application ID</th>
+                            <th>Job Title</th>
+                            <th>Department</th>
+                            <th>Applied Date</th>
+                            <th>Current Status</th>
+                            <th>Remarks</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        <?php foreach ($applications as $application): ?>
+
+                            <?php
+                            $statusClass = match ($application['status']) {
+                                'submitted' => 'status-submitted',
+                                'under_review' => 'status-review',
+                                'shortlisted' => 'status-shortlisted',
+                                'rejected', 'not_selected' => 'status-rejected',
+                                'interview_scheduled' => 'status-interview',
+                                'selected' => 'status-selected',
+                                default => ''
+                            };
+                            ?>
+
+                            <tr>
+
+                                <td>
+                                    <?php echo (int) $application['application_id']; ?>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars($application['job_title']); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars($application['department']); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo date(
+                                        'd M Y',
+                                        strtotime($application['application_date'])
+                                    ); ?>
+                                </td>
+
+                                <td>
+                                    <span class="status-badge <?php
+                                        echo $statusClass;
+                                    ?>">
+                                        <?php echo htmlspecialchars(
+                                            ucwords(str_replace(
+                                                '_',
+                                                ' ',
+                                                $application['status']
+                                            ))
+                                        ); ?>
+                                    </span>
+                                </td>
+
+                                <td>
+                                    <?php
+                                    echo !empty($application['remarks'])
+                                        ? htmlspecialchars($application['remarks'])
+                                        : 'No remarks';
+                                    ?>
+                                </td>
+
+                            </tr>
+
+                        <?php endforeach; ?>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        <?php endif; ?>
 
     </div>
 
 </div>
 
-</body>
-</html>
+<?php include '../includes/footer.php'; ?>

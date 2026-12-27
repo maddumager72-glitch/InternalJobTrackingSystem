@@ -1,252 +1,208 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Applicant Dashboard</title>
+<?php
+session_start();
 
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: Arial, sans-serif;
-        }
+require_once '../config/database.php';
 
-        body {
-            background: #f4f6fa;
-            color: #263247;
-        }
+// Check login and user role
+if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'management') {
+    header("Location: ../login.php");
+    exit();
+}
 
-        .sidebar {
-            width: 240px;
-            height: 100vh;
-            background: #172b4d;
-            color: white;
-            position: fixed;
-            padding: 25px 18px;
-        }
+// Dashboard statistics
+$totalVacancies = $pdo->query("
+    SELECT COUNT(*) FROM vacancies
+")->fetchColumn();
 
-        .sidebar h2 {
-            font-size: 20px;
-            margin-bottom: 35px;
-        }
+$publishedVacancies = $pdo->query("
+    SELECT COUNT(*) FROM vacancies
+    WHERE status = 'published'
+")->fetchColumn();
 
-        .sidebar a {
-            display: block;
-            color: #dce5f5;
-            text-decoration: none;
-            padding: 14px;
-            margin-bottom: 8px;
-            border-radius: 7px;
-        }
+$totalApplications = $pdo->query("
+    SELECT COUNT(*) FROM applications
+")->fetchColumn();
 
-        .sidebar a:hover,
-        .sidebar a.active {
-            background: #315b9b;
-            color: white;
-        }
+$pendingApplications = $pdo->query("
+    SELECT COUNT(*) FROM applications
+    WHERE status IN ('submitted', 'under_review')
+")->fetchColumn();
 
-        .main {
-            margin-left: 240px;
-            padding: 30px;
-        }
+$totalInterviews = $pdo->query("
+    SELECT COUNT(*) FROM interviews
+")->fetchColumn();
 
-        .topbar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 30px;
-        }
+$completedInterviews = $pdo->query("
+    SELECT COUNT(*) FROM interviews
+    WHERE status = 'completed'
+")->fetchColumn();
 
-        .topbar h1 {
-            font-size: 25px;
-        }
+$totalSelected = $pdo->query("
+    SELECT COUNT(*) FROM applications
+    WHERE status = 'selected'
+")->fetchColumn();
 
-        .profile {
-            background: white;
-            padding: 12px 18px;
-            border-radius: 8px;
-        }
+// Recent applications
+$recentApplications = $pdo->query("
+    SELECT
+        a.application_id,
+        u.full_name,
+        v.job_title,
+        a.application_date,
+        a.status
+    FROM applications a
+    INNER JOIN users u ON a.applicant_id = u.user_id
+    INNER JOIN vacancies v ON a.vacancy_id = v.vacancy_id
+    ORDER BY a.application_date DESC
+    LIMIT 5
+")->fetchAll();
 
-        .welcome {
-            background: #315b9b;
-            color: white;
-            padding: 28px;
-            border-radius: 12px;
-            margin-bottom: 25px;
-        }
+// Recent interviews
+$recentInterviews = $pdo->query("
+    SELECT
+        i.interview_id,
+        u.full_name,
+        v.job_title,
+        i.interview_date,
+        i.interview_time,
+        i.status
+    FROM interviews i
+    INNER JOIN applications a ON i.application_id = a.application_id
+    INNER JOIN users u ON a.applicant_id = u.user_id
+    INNER JOIN vacancies v ON a.vacancy_id = v.vacancy_id
+    ORDER BY i.interview_date DESC, i.interview_time DESC
+    LIMIT 5
+")->fetchAll();
 
-        .welcome h2 {
-            margin-bottom: 10px;
-        }
+$pageTitle = "Management Dashboard";
 
-        .cards {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 20px;
-            margin-bottom: 30px;
-        }
+include '../includes/header.php';
+include '../includes/sidebar.php';
+?>
 
-        .card {
-            background: white;
-            padding: 23px;
-            border-radius: 10px;
-            box-shadow: 0 2px 8px #0000000d;
-        }
+<div class="dashboard-container">
 
-        .card p {
-            color: #718096;
-            margin-bottom: 12px;
-        }
+    <h2>Management Dashboard</h2>
+    <p>Overview of recruitment activities and application progress.</p>
 
-        .card h2 {
-            font-size: 30px;
-        }
+    <div class="dashboard-cards">
 
-        .section {
-            background: white;
-            padding: 25px;
-            border-radius: 10px;
-            margin-bottom: 25px;
-        }
-
-        .section h2 {
-            margin-bottom: 20px;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        th, td {
-            padding: 15px;
-            text-align: left;
-            border-bottom: 1px solid #edf0f5;
-        }
-
-        th {
-            background: #f5f7fb;
-        }
-
-        .status {
-            background: #fff1cc;
-            color: #946200;
-            padding: 6px 12px;
-            border-radius: 15px;
-            font-size: 12px;
-        }
-
-        .button {
-            display: inline-block;
-            background: #315b9b;
-            color: white;
-            padding: 10px 17px;
-            text-decoration: none;
-            border-radius: 6px;
-            margin-top: 15px;
-        }
-
-        @media(max-width: 800px) {
-            .sidebar {
-                width: 100%;
-                height: auto;
-                position: relative;
-            }
-
-            .main {
-                margin-left: 0;
-            }
-
-            .cards {
-                grid-template-columns: 1fr;
-            }
-
-            .topbar {
-                gap: 15px;
-                flex-wrap: wrap;
-            }
-
-            .section {
-                overflow-x: auto;
-            }
-        }
-    </style>
-</head>
-
-<body>
-
-<div class="sidebar">
-    <h2>Job Tracking System</h2>
-
-    <a href="dashboard.php" class="active">Dashboard</a>
-    <a href="vacancies.php">Available Vacancies</a>
-    <a href="my_applications.php">My Applications</a>
-    <a href="apply.php">Online job Application</a>
-    <a href="application_status.php">Application Status</a>
-    <a href="profile.php">My Profile</a>
-    <a href="../logout.php">Logout</a>
-</div>
-
-<div class="main">
-
-    <div class="topbar">
-        <h1>Applicant Dashboard</h1>
-        <div class="profile">Welcome, Applicant</div>
-    </div>
-
-    <div class="welcome">
-        <h2>Welcome to Your Dashboard!</h2>
-        <p>Find internal job opportunities and track your applications easily.</p>
-        <a href="vacancies.php" class="button">
-            Explore Vacancies
-        </a>
-    </div>
-
-    <div class="cards">
-
-        <div class="card">
-            <p>Available Vacancies</p>
-            
+        <div class="dashboard-card">
+            <h3>Total Vacancies</h3>
+            <p><?php echo $totalVacancies; ?></p>
         </div>
 
-        <div class="card">
-            <p>My Applications</p>
-            
+        <div class="dashboard-card">
+            <h3>Published Vacancies</h3>
+            <p><?php echo $publishedVacancies; ?></p>
         </div>
 
-        <div class="card">
-            <p>Shortlisted Applications</p>
-            
+        <div class="dashboard-card">
+            <h3>Total Applications</h3>
+            <p><?php echo $totalApplications; ?></p>
+        </div>
+
+        <div class="dashboard-card">
+            <h3>Pending Applications</h3>
+            <p><?php echo $pendingApplications; ?></p>
+        </div>
+
+        <div class="dashboard-card">
+            <h3>Total Interviews</h3>
+            <p><?php echo $totalInterviews; ?></p>
+        </div>
+
+        <div class="dashboard-card">
+            <h3>Completed Interviews</h3>
+            <p><?php echo $completedInterviews; ?></p>
+        </div>
+
+        <div class="dashboard-card">
+            <h3>Selected Applicants</h3>
+            <p><?php echo $totalSelected; ?></p>
         </div>
 
     </div>
 
-    <div class="section">
-        <h2>Recent Applications</h2>
+    <div class="dashboard-section">
+
+        <h3>Recent Applications</h3>
 
         <table>
             <thead>
                 <tr>
-                    <th>Vacancy</th>
+                    <th>Application ID</th>
+                    <th>Applicant</th>
+                    <th>Position</th>
                     <th>Applied Date</th>
-                    <th>Department</th>
                     <th>Status</th>
                 </tr>
             </thead>
 
-            
+            <tbody>
+                <?php if (count($recentApplications) > 0): ?>
+
+                    <?php foreach ($recentApplications as $application): ?>
+                        <tr>
+                            <td><?php echo htmlspecialchars($application['application_id']); ?></td>
+                            <td><?php echo htmlspecialchars($application['full_name']); ?></td>
+                            <td><?php echo htmlspecialchars($application['job_title']); ?></td>
+                            <td><?php echo htmlspecialchars($application['application_date']); ?></td>
+                            <td><?php echo htmlspecialchars(ucwords(str_replace('_', ' ', $application['status']))); ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+
+                <?php else: ?>
+                    <tr>
+                        <td colspan="5">No applications available.</td>
+                    </tr>
+                <?php endif; ?>
+            </tbody>
         </table>
+
     </div>
 
-    <div class="section">
-        <h2>Latest Announcements</h2>
-        <p>New internal vacancies are available. Please check the vacancy section regularly.</p>
+    <div class="dashboard-section">
+
+        <h3>Recent Interviews</h3>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Interview ID</th>
+                    <th>Applicant</th>
+                    <th>Position</th>
+                    <th>Interview Date</th>
+                    <th>Interview Time</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                <?php if (count($recentInterviews) > 0): ?>
+
+                    <?php foreach ($recentInterviews as $interview): ?>
+                        <tr>
+                            <td><?php echo htmlspecialchars($interview['interview_id']); ?></td>
+                            <td><?php echo htmlspecialchars($interview['full_name']); ?></td>
+                            <td><?php echo htmlspecialchars($interview['job_title']); ?></td>
+                            <td><?php echo htmlspecialchars($interview['interview_date']); ?></td>
+                            <td><?php echo htmlspecialchars($interview['interview_time']); ?></td>
+                            <td><?php echo htmlspecialchars(ucwords($interview['status'])); ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+
+                <?php else: ?>
+                    <tr>
+                        <td colspan="6">No interviews available.</td>
+                    </tr>
+                <?php endif; ?>
+            </tbody>
+        </table>
+
     </div>
 
 </div>
 
-</body>
-</html>
+<?php include '../includes/footer.php'; ?>

@@ -1,338 +1,216 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Manage Vacancies</title>
+<?php
+session_start();
 
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: Arial, sans-serif;
-        }
+if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'recruitment') {
+    header("Location: ../login.php");
+    exit();
+}
 
-        body {
-            background: #f4f6fa;
-            color: #263247;
-        }
+require_once "../config/database.php";
 
-        .sidebar {
-            width: 245px;
-            height: 100vh;
-            background: #172b4d;
-            color: white;
-            position: fixed;
-            padding: 25px 18px;
-        }
+$pageTitle = "Recruitment Dashboard";
+$pageSubtitle = "Overview of recruitment activities";
 
-        .sidebar h2 {
-            font-size: 19px;
-            margin-bottom: 35px;
-        }
+// Total vacancies
+$stmt = $pdo->query("
+    SELECT COUNT(*)
+    FROM vacancies
+");
+$totalVacancies = (int) $stmt->fetchColumn();
 
-        .sidebar a {
-            display: block;
-            color: #dce5f5;
-            text-decoration: none;
-            padding: 14px;
-            margin-bottom: 8px;
-            border-radius: 7px;
-        }
+// Published vacancies
+$stmt = $pdo->query("
+    SELECT COUNT(*)
+    FROM vacancies
+    WHERE status = 'published'
+");
+$publishedVacancies = (int) $stmt->fetchColumn();
 
-        .sidebar a:hover,
-        .sidebar a.active {
-            background: #315b9b;
-            color: white;
-        }
+// Total applications
+$stmt = $pdo->query("
+    SELECT COUNT(*)
+    FROM applications
+");
+$totalApplications = (int) $stmt->fetchColumn();
 
-        .main {
-            margin-left: 245px;
-            padding: 30px;
-        }
+// Applications under review
+$stmt = $pdo->query("
+    SELECT COUNT(*)
+    FROM applications
+    WHERE status = 'under_review'
+");
+$underReview = (int) $stmt->fetchColumn();
 
-        .topbar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 25px;
-            gap: 15px;
-        }
+// Shortlisted applications
+$stmt = $pdo->query("
+    SELECT COUNT(*)
+    FROM applications
+    WHERE status = 'shortlisted'
+");
+$shortlisted = (int) $stmt->fetchColumn();
 
-        .topbar h1 {
-            font-size: 25px;
-        }
+// Upcoming interviews
+$stmt = $pdo->query("
+    SELECT COUNT(*)
+    FROM interviews
+    WHERE interview_date >= CURDATE()
+    AND status IN ('scheduled', 'rescheduled')
+");
+$upcomingInterviews = (int) $stmt->fetchColumn();
 
-        .user {
-            background: white;
-            padding: 12px 18px;
-            border-radius: 8px;
-        }
+// Recent applications
+$stmt = $pdo->query("
+    SELECT
+        a.application_id,
+        a.application_date,
+        a.status,
+        u.full_name,
+        v.job_title,
+        v.department
+    FROM applications a
+    INNER JOIN users u ON a.applicant_id = u.user_id
+    INNER JOIN vacancies v ON a.vacancy_id = v.vacancy_id
+    ORDER BY a.application_date DESC
+    LIMIT 5
+");
+$recentApplications = $stmt->fetchAll();
 
-        .summary {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 18px;
-            margin-bottom: 25px;
-        }
+// Include common layout
+include "../includes/header.php";
+include "../includes/sidebar.php";
+?>
 
-        .summary-card {
-            background: white;
-            padding: 22px;
-            border-radius: 10px;
-            box-shadow: 0 2px 8px #0000000d;
-        }
+<div class="dashboard-container">
 
-        .summary-card p {
-            color: #718096;
-            font-size: 14px;
-            margin-bottom: 10px;
-        }
-
-        .summary-card h2 {
-            font-size: 28px;
-        }
-
-        .section {
-            background: white;
-            padding: 25px;
-            border-radius: 10px;
-            margin-bottom: 25px;
-        }
-
-        .section-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 20px;
-            gap: 15px;
-            flex-wrap: wrap;
-        }
-
-        .section-header h2 {
-            font-size: 19px;
-        }
-
-        .add-button {
-            background: #315b9b;
-            color: white;
-            padding: 11px 17px;
-            text-decoration: none;
-            border-radius: 6px;
-            font-size: 14px;
-        }
-
-        .filters {
-            display: flex;
-            gap: 12px;
-            margin-bottom: 20px;
-            flex-wrap: wrap;
-        }
-
-        input, select {
-            padding: 11px;
-            border: 1px solid #dce1e9;
-            border-radius: 6px;
-            background: white;
-            font-size: 14px;
-        }
-
-        input {
-            min-width: 230px;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        th, td {
-            padding: 15px 12px;
-            text-align: left;
-            border-bottom: 1px solid #edf0f5;
-            font-size: 14px;
-        }
-
-        th {
-            background: #f5f7fb;
-        }
-
-        .status {
-            padding: 6px 11px;
-            border-radius: 15px;
-            font-size: 12px;
-            font-weight: bold;
-        }
-
-        .published {
-            background: #d9f5e5;
-            color: #187544;
-        }
-
-        .draft {
-            background: #fff1cc;
-            color: #946200;
-        }
-
-        .actions a {
-            text-decoration: none;
-            margin-right: 9px;
-            font-weight: bold;
-            color: #315b9b;
-        }
-
-        .note {
-            color: #718096;
-            font-size: 13px;
-            margin-top: 18px;
-        }
-
-        @media(max-width: 1050px) {
-            .summary {
-                grid-template-columns: repeat(2, 1fr);
-            }
-        }
-
-        @media(max-width: 800px) {
-            .sidebar {
-                width: 100%;
-                height: auto;
-                position: relative;
-            }
-
-            .main {
-                margin-left: 0;
-            }
-
-            .summary {
-                grid-template-columns: 1fr;
-            }
-
-            .section {
-                overflow-x: auto;
-            }
-
-            .topbar {
-                flex-wrap: wrap;
-            }
-        }
-    </style>
-</head>
-
-<body>
-
-<div class="sidebar">
-    <h2>Recruitment Portal</h2>
-
-    <a href="dashboard.php">Dashboard</a>
-    <a href="manage_vacancies.php" class="active">Manage Vacancies</a>
-    <a href="applicants.php">Applications</a>
-    <a href="shortlisting.php">Shortlisting</a>
-    <a href="interviews.php">Interview Scheduling</a>
-    <a href="panel_members.php">Interview Panel</a>
-    <a href="reports.php">Reports</a>
-    <a href="profile.php">My Profile</a>
-    <a href="../logout.php">Logout</a>
-</div>
-
-<div class="main">
-
-    <div class="topbar">
-        <h1>Manage Vacancies</h1>
-        <div class="user">Recruitment Officer</div>
+    <div class="page-header">
+        <h2>Recruitment Dashboard</h2>
+        <p>Monitor vacancies, applications and interview activities.</p>
     </div>
 
-    <div class="summary">
+    <div class="dashboard-stats">
 
-        <div class="summary-card">
-            <p>Total Vacancies</p>
-            <h2>02</h2>
+        <div class="stat-card">
+            <div class="stat-info">
+                <h3>Total Vacancies</h3>
+                <p><?php echo $totalVacancies; ?></p>
+            </div>
+            <div class="stat-icon">▤</div>
         </div>
 
-        <div class="summary-card">
-            <p>Published Vacancies</p>
-            <h2>01</h2>
+        <div class="stat-card">
+            <div class="stat-info">
+                <h3>Published Vacancies</h3>
+                <p><?php echo $publishedVacancies; ?></p>
+            </div>
+            <div class="stat-icon">✓</div>
         </div>
 
-        <div class="summary-card">
-            <p>Draft Vacancies</p>
-            <h2>01</h2>
+        <div class="stat-card">
+            <div class="stat-info">
+                <h3>Total Applications</h3>
+                <p><?php echo $totalApplications; ?></p>
+            </div>
+            <div class="stat-icon">▣</div>
+        </div>
+
+        <div class="stat-card">
+            <div class="stat-info">
+                <h3>Under Review</h3>
+                <p><?php echo $underReview; ?></p>
+            </div>
+            <div class="stat-icon">◷</div>
+        </div>
+
+        <div class="stat-card">
+            <div class="stat-info">
+                <h3>Shortlisted</h3>
+                <p><?php echo $shortlisted; ?></p>
+            </div>
+            <div class="stat-icon">★</div>
+        </div>
+
+        <div class="stat-card">
+            <div class="stat-info">
+                <h3>Upcoming Interviews</h3>
+                <p><?php echo $upcomingInterviews; ?></p>
+            </div>
+            <div class="stat-icon">◉</div>
         </div>
 
     </div>
 
-    <div class="section">
+    <div class="content-card">
 
-        <div class="section-header">
-            <h2>Vacancy List</h2>
-            <a href="add_vacancy.php" class="add-button">+ Add New Vacancy</a>
+        <h3>Recent Applications</h3>
+
+        <div class="table-responsive">
+
+            <table class="data-table">
+
+                <thead>
+                    <tr>
+                        <th>Application ID</th>
+                        <th>Applicant</th>
+                        <th>Position</th>
+                        <th>Department</th>
+                        <th>Applied Date</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    <?php if (count($recentApplications) > 0): ?>
+
+                        <?php foreach ($recentApplications as $application): ?>
+
+                            <tr>
+                                <td>
+                                    <?php echo htmlspecialchars($application['application_id']); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars($application['full_name']); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars($application['job_title']); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars($application['department']); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo date('d M Y', strtotime($application['application_date'])); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars(ucwords(str_replace('_', ' ', $application['status']))); ?>
+                                </td>
+                            </tr>
+
+                        <?php endforeach; ?>
+
+                    <?php else: ?>
+
+                        <tr>
+                            <td colspan="6">
+                                No applications available.
+                            </td>
+                        </tr>
+
+                    <?php endif; ?>
+
+                </tbody>
+
+            </table>
+
         </div>
-
-        <div class="filters">
-            <input type="text" placeholder="Search vacancy title...">
-
-            <select>
-                <option>All Departments</option>
-                <option>Information Technology</option>
-                <option>Administration</option>
-            </select>
-
-            <select>
-                <option>All Statuses</option>
-                <option>Published</option>
-                <option>Draft</option>
-            </select>
-        </div>
-
-        <table>
-            <thead>
-                <tr>
-                    <th>Vacancy ID</th>
-                    <th>Job Title</th>
-                    <th>Department</th>
-                    <th>Closing Date</th>
-                    <th>Applications</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-
-            <tbody>
-                <tr>
-                    <td>VAC-001</td>
-                    <td>Information Technology Officer</td>
-                    <td>IT Division</td>
-                    <td>30 Nov 2026</td>
-                    <td>01</td>
-                    <td><span class="status published">Published</span></td>
-                    <td class="actions">
-                        <a href="view_vacancy.php">View</a>
-                        <a href="edit_vacancy.php">Edit</a>
-                    </td>
-                </tr>
-
-                <tr>
-                    <td>VAC-002</td>
-                    <td>Management Assistant</td>
-                    <td>Administration</td>
-                    <td>15 Dec 2026</td>
-                    <td>01</td>
-                    <td><span class="status draft">Draft</span></td>
-                    <td class="actions">
-                        <a href="view_vacancy.php">View</a>
-                        <a href="edit_vacancy.php">Edit</a>
-                    </td>
-                </tr>
-            </tbody>
-        </table>
-
-        
 
     </div>
 
 </div>
 
-</body>
-</html>
+<?php include "../includes/footer.php"; ?>

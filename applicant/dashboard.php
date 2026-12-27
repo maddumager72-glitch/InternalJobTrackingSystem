@@ -1,252 +1,241 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Applicant Dashboard</title>
+<?php
+session_start();
 
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: Arial, sans-serif;
-        }
+require_once '../config/database.php';
 
-        body {
-            background: #f4f6fa;
-            color: #263247;
-        }
+// Check applicant login
+if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'applicant') {
+    header('Location: ../login.php');
+    exit;
+}
 
-        .sidebar {
-            width: 240px;
-            height: 100vh;
-            background: #172b4d;
-            color: white;
-            position: fixed;
-            padding: 25px 18px;
-        }
+$applicantId = (int) $_SESSION['user_id'];
+$fullName = $_SESSION['full_name'] ?? 'Applicant';
 
-        .sidebar h2 {
-            font-size: 20px;
-            margin-bottom: 35px;
-        }
+// Total applications
+$stmt = $pdo->prepare("
+    SELECT COUNT(*)
+    FROM applications
+    WHERE applicant_id = ?
+");
+$stmt->execute([$applicantId]);
+$totalApplications = $stmt->fetchColumn();
 
-        .sidebar a {
-            display: block;
-            color: #dce5f5;
-            text-decoration: none;
-            padding: 14px;
-            margin-bottom: 8px;
-            border-radius: 7px;
-        }
+// Applications under review
+$stmt = $pdo->prepare("
+    SELECT COUNT(*)
+    FROM applications
+    WHERE applicant_id = ?
+    AND status = 'under_review'
+");
+$stmt->execute([$applicantId]);
+$underReview = $stmt->fetchColumn();
 
-        .sidebar a:hover,
-        .sidebar a.active {
-            background: #315b9b;
-            color: white;
-        }
+// Shortlisted applications
+$stmt = $pdo->prepare("
+    SELECT COUNT(*)
+    FROM applications
+    WHERE applicant_id = ?
+    AND status = 'shortlisted'
+");
+$stmt->execute([$applicantId]);
+$shortlisted = $stmt->fetchColumn();
 
-        .main {
-            margin-left: 240px;
-            padding: 30px;
-        }
+// Upcoming interviews
+$stmt = $pdo->prepare("
+    SELECT COUNT(*)
+    FROM interviews i
+    INNER JOIN applications a
+        ON i.application_id = a.application_id
+    WHERE a.applicant_id = ?
+    AND i.status IN ('scheduled', 'rescheduled')
+    AND i.interview_date >= CURDATE()
+");
+$stmt->execute([$applicantId]);
+$upcomingInterviews = $stmt->fetchColumn();
 
-        .topbar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 30px;
-        }
+// Recent applications
+$stmt = $pdo->prepare("
+    SELECT
+        a.application_id,
+        a.application_date,
+        a.status,
+        v.job_title,
+        v.department
+    FROM applications a
+    INNER JOIN vacancies v
+        ON a.vacancy_id = v.vacancy_id
+    WHERE a.applicant_id = ?
+    ORDER BY a.application_date DESC
+    LIMIT 5
+");
+$stmt->execute([$applicantId]);
+$recentApplications = $stmt->fetchAll();
 
-        .topbar h1 {
-            font-size: 25px;
-        }
+$pageTitle = 'Applicant Dashboard';
+$pageSubtitle = 'Overview of your recruitment activities';
 
-        .profile {
-            background: white;
-            padding: 12px 18px;
-            border-radius: 8px;
-        }
+include '../includes/header.php';
+include '../includes/sidebar.php';
+?>
 
-        .welcome {
-            background: #315b9b;
-            color: white;
-            padding: 28px;
-            border-radius: 12px;
-            margin-bottom: 25px;
-        }
+<div class="dashboard-section">
 
-        .welcome h2 {
-            margin-bottom: 10px;
-        }
-
-        .cards {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 20px;
-            margin-bottom: 30px;
-        }
-
-        .card {
-            background: white;
-            padding: 23px;
-            border-radius: 10px;
-            box-shadow: 0 2px 8px #0000000d;
-        }
-
-        .card p {
-            color: #718096;
-            margin-bottom: 12px;
-        }
-
-        .card h2 {
-            font-size: 30px;
-        }
-
-        .section {
-            background: white;
-            padding: 25px;
-            border-radius: 10px;
-            margin-bottom: 25px;
-        }
-
-        .section h2 {
-            margin-bottom: 20px;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        th, td {
-            padding: 15px;
-            text-align: left;
-            border-bottom: 1px solid #edf0f5;
-        }
-
-        th {
-            background: #f5f7fb;
-        }
-
-        .status {
-            background: #fff1cc;
-            color: #946200;
-            padding: 6px 12px;
-            border-radius: 15px;
-            font-size: 12px;
-        }
-
-        .button {
-            display: inline-block;
-            background: #315b9b;
-            color: white;
-            padding: 10px 17px;
-            text-decoration: none;
-            border-radius: 6px;
-            margin-top: 15px;
-        }
-
-        @media(max-width: 800px) {
-            .sidebar {
-                width: 100%;
-                height: auto;
-                position: relative;
-            }
-
-            .main {
-                margin-left: 0;
-            }
-
-            .cards {
-                grid-template-columns: 1fr;
-            }
-
-            .topbar {
-                gap: 15px;
-                flex-wrap: wrap;
-            }
-
-            .section {
-                overflow-x: auto;
-            }
-        }
-    </style>
-</head>
-
-<body>
-
-<div class="sidebar">
-    <h2>Job Tracking System</h2>
-
-    <a href="dashboard.php" class="active">Dashboard</a>
-    <a href="vacancies.php">Available Vacancies</a>
-    <a href="my_applications.php">My Applications</a>
-    <a href="apply.php">Online job Application</a>
-    <a href="application_status.php">Application Status</a>
-    <a href="profile.php">My Profile</a>
-    <a href="../logout.php">Logout</a>
-</div>
-
-<div class="main">
-
-    <div class="topbar">
-        <h1>Applicant Dashboard</h1>
-        <div class="profile">Welcome, Applicant</div>
+    <div class="section-header">
+        <div>
+            <h2>Welcome, <?php echo htmlspecialchars($fullName); ?>!</h2>
+            <p>Here is an overview of your job applications.</p>
+        </div>
     </div>
 
-    <div class="welcome">
-        <h2>Welcome to Your Dashboard!</h2>
-        <p>Find internal job opportunities and track your applications easily.</p>
-        <a href="vacancies.php" class="button">
-            Explore Vacancies
-        </a>
-    </div>
+    <!-- Dashboard Statistics -->
+    <div class="dashboard-stats">
 
-    <div class="cards">
-
-        <div class="card">
-            <p>Available Vacancies</p>
-            
+        <div class="stat-card">
+            <div class="stat-info">
+                <p>Total Applications</p>
+                <h2><?php echo $totalApplications; ?></h2>
+            </div>
+            <div class="stat-icon">▣</div>
         </div>
 
-        <div class="card">
-            <p>My Applications</p>
-            
+        <div class="stat-card">
+            <div class="stat-info">
+                <p>Under Review</p>
+                <h2><?php echo $underReview; ?></h2>
+            </div>
+            <div class="stat-icon">◷</div>
         </div>
 
-        <div class="card">
-            <p>Shortlisted Applications</p>
-            
+        <div class="stat-card">
+            <div class="stat-info">
+                <p>Shortlisted</p>
+                <h2><?php echo $shortlisted; ?></h2>
+            </div>
+            <div class="stat-icon">✓</div>
+        </div>
+
+        <div class="stat-card">
+            <div class="stat-info">
+                <p>Upcoming Interviews</p>
+                <h2><?php echo $upcomingInterviews; ?></h2>
+            </div>
+            <div class="stat-icon">▤</div>
         </div>
 
     </div>
 
-    <div class="section">
-        <h2>Recent Applications</h2>
+    <!-- Quick Actions -->
+    <div class="card">
+        <div class="section-header">
+            <div>
+                <h3>Quick Actions</h3>
+                <p>Access your recruitment activities.</p>
+            </div>
+        </div>
 
-        <table>
-            <thead>
-                <tr>
-                    <th>Vacancy</th>
-                    <th>Applied Date</th>
-                    <th>Department</th>
-                    <th>Status</th>
-                </tr>
-            </thead>
+        <div class="quick-actions">
 
-            
-        </table>
+            <a href="vacancies.php" class="btn btn-primary">
+                Browse Available Vacancies
+            </a>
+
+            <a href="my_applications.php" class="btn btn-secondary">
+                View My Applications
+            </a>
+
+        </div>
     </div>
 
-    <div class="section">
-        <h2>Latest Announcements</h2>
-        <p>New internal vacancies are available. Please check the vacancy section regularly.</p>
+    <!-- Recent Applications -->
+    <div class="card">
+
+        <div class="section-header">
+            <div>
+                <h3>Recent Applications</h3>
+                <p>Your latest submitted job applications.</p>
+            </div>
+
+            <a href="my_applications.php" class="btn btn-secondary btn-sm">
+                View All
+            </a>
+        </div>
+
+        <?php if (empty($recentApplications)): ?>
+
+            <div class="empty-notifications">
+                <h3>No Applications Yet</h3>
+                <p>You have not submitted any job applications.</p>
+
+                <a href="vacancies.php" class="btn btn-primary">
+                    Explore Vacancies
+                </a>
+            </div>
+
+        <?php else: ?>
+
+            <div class="table-responsive">
+                <table class="data-table">
+
+                    <thead>
+                        <tr>
+                            <th>Application ID</th>
+                            <th>Job Title</th>
+                            <th>Department</th>
+                            <th>Applied Date</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        <?php foreach ($recentApplications as $application): ?>
+
+                            <tr>
+                                <td>
+                                    <?php echo (int) $application['application_id']; ?>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars($application['job_title']); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars($application['department']); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo date(
+                                        'd M Y',
+                                        strtotime($application['application_date'])
+                                    ); ?>
+                                </td>
+
+                                <td>
+                                    <span class="status-badge">
+                                        <?php echo htmlspecialchars(
+                                            ucwords(str_replace(
+                                                '_',
+                                                ' ',
+                                                $application['status']
+                                            ))
+                                        ); ?>
+                                    </span>
+                                </td>
+                            </tr>
+
+                        <?php endforeach; ?>
+
+                    </tbody>
+
+                </table>
+            </div>
+
+        <?php endif; ?>
+
     </div>
 
 </div>
 
-</body>
-</html>
+<?php include '../includes/footer.php'; ?>

@@ -29,7 +29,9 @@ elseif ($role === 'recruitment') {
         ['title' => 'Manage Vacancies', 'icon' => '▤', 'url' => '/recruitment/vacancies.php'],
         ['title' => 'Applicants', 'icon' => '♙', 'url' => '/recruitment/applicants.php'],
         ['title' => 'Applications', 'icon' => '▣', 'url' => '/recruitment/applications.php'],
-        ['title' => 'Interviews', 'icon' => '◷', 'url' => '/recruitment/interviews.php']
+        ['title' => 'Schedule Interviews', 'icon' => '◷', 'url' => '/recruitment/interviews.php'],
+        ['title' => 'Assign Interview Panel', 'icon' => '☷', 'url' => '/recruitment/assign_interview_panel.php']
+
     ];
 }
 
@@ -45,9 +47,9 @@ elseif ($role === 'interviewer') {
 elseif ($role === 'management') {
     $menuItems = [
         ['title' => 'Dashboard', 'icon' => '▦', 'url' => '/management/dashboard.php'],
-        ['title' => 'Recruitment Summary', 'icon' => '▥', 'url' => '/management/reports.php'],
+        ['title' => 'Reports', 'icon' => '▥', 'url' => '/management/reports.php'],
         ['title' => 'Interview Results', 'icon' => '✓', 'url' => '/management/interview_results.php'],
-        ['title' => 'Selection Overview', 'icon' => '▣', 'url' => '/management/selection.php']
+        ['title' => 'Selection Overview', 'icon' => '▣', 'url' => '/management/election_overview.php']
     ];
 }
 

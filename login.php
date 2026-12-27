@@ -123,13 +123,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="login-card">
 
         <div class="login-logo">
-            <div class="logo-icon">JTS</div>
+            <div class="logo-icon">JS</div>
             <h2>Internal Job Tracking</h2>
             <p>Recruitment Management System</p>
         </div>
 
         <div class="login-heading">
-            <h1>Welcome Back</h1>
+            <h1>Welcome </h1>
             <p>Please sign in to continue</p>
         </div>
 
@@ -184,6 +184,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <div class="forgot-password">
     <a href="forgot_password.php">Forgot Password?</a>
+     </div>
+
+<div class="forgot-password">
+    <a href="register.php">Sign Up</a>
      </div>
 
 <div class="login-footer">

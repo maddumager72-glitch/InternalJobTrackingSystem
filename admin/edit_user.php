@@ -326,7 +326,7 @@ require_once __DIR__ . '/../includes/sidebar.php';
                            value="<?= edit_escape($user['full_name']) ?>"
                            maxlength="150" required>
                 </div>
-
+        
                 <div class="edit-field">
                     <label>Email Address <span class="edit-required">*</span></label>
                     <input type="email" name="email"

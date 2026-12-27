@@ -22,6 +22,8 @@ if (!$user_id) {
     die("Invalid user ID.");
 }
 
+
+
 // Get user details
 $stmt = $pdo->prepare("
     SELECT

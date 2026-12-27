@@ -1,156 +1,438 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Applicant Details</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;font-family:Arial,sans-serif;background:#f4f6fa;color:#263247}
-.sidebar{position:fixed;width:235px;height:100vh;background:#172b4d;color:white;padding:25px 15px}
-.sidebar h2{font-size:20px;margin-bottom:30px}
-.sidebar a{display:block;color:#dce5f3;text-decoration:none;padding:13px 15px;border-radius:6px;margin-bottom:5px}
-.sidebar a:hover,.sidebar a.active{background:#29466f}
-.main{margin-left:235px;padding:30px}
-.header{margin-bottom:25px}
-.header h1{margin:0;font-size:26px}
-.card{background:white;padding:22px;border-radius:10px;box-shadow:0 2px 8px #0000000d;margin-bottom:22px}
-table{width:100%;border-collapse:collapse;margin-top:15px}
-th,td{padding:14px 12px;text-align:left;border-bottom:1px solid #e8edf3;font-size:14px}
-th{background:#f7f9fc;color:#53627a}
-.btn{border:0;padding:9px 13px;border-radius:5px;background:#24558c;color:white;cursor:pointer}
-.btn.secondary{background:#e8eef6;color:#24476f}
-.badge{padding:6px 10px;border-radius:15px;font-size:12px;background:#dff5e8;color:#187443}
-.details-grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
-.detail{padding:12px;background:#f7f9fc;border-radius:6px}
-.detail small{display:block;color:#68758a;margin-bottom:6px}
-.document{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #e8edf3}
-@media(max-width:800px){
-.sidebar{position:static;width:100%;height:auto}
-.main{margin:0;padding:18px}
-.details-grid{grid-template-columns:1fr}
+<?php
+session_start();
+
+if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'interviewer') {
+    header("Location: ../login.php");
+    exit();
 }
-</style>
-</head>
-<body>
 
-<div class="sidebar">
-<h2>Interview Panel</h2>
-<a href="dashboard.php">Dashboard</a>
-<a href="assigned_interviews.php">Assigned Interviews</a>
-<a class="active" href="applicants.php">Applicant Details</a>
-<a href="evaluations.php">Interview Evaluations</a>
-<a href="profile.php">My Profile</a>
-<a href="../logout.php">Logout</a>
-</div>
+require_once "../config/database.php";
 
-<div class="main">
+$pageTitle = "Applicant Details";
+$pageSubtitle = "View applicants assigned to your interviews";
 
-<div class="header">
-<h1>Applicant Details</h1>
-<p>Review applicant information and supporting documents.</p>
-</div>
+$interviewerId = $_SESSION['user_id'];
 
-<div class="card">
-<h3>Assigned Applicants</h3>
-<table>
-<thead>
-<tr>
-<th>Application ID</th>
-<th>Applicant Name</th>
-<th>Employee ID</th>
-<th>Vacancy</th>
-<th>Interview ID</th>
-<th>Action</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>APP-001</td>
-<td>Nimal</td>
-<td>EMP-001</td>
-<td>IT Officer</td>
-<td>INT-001</td>
-<td><button type="button" class="btn" onclick="showApplicant('nimal')">View Profile</button></td>
-</tr>
-<tr>
-<td>APP-002</td>
-<td>Kamal</td>
-<td>EMP-002</td>
-<td>Management Assistant</td>
-<td>INT-002</td>
-<td><button type="button" class="btn" onclick="showApplicant('kamal')">View Profile</button></td>
-</tr>
-</tbody>
-</table>
-</div>
+$application = null;
+$interviews = [];
+$error = "";
 
-<div class="card" id="applicantProfile">
-<h3>Applicant Profile</h3>
-<p>Select an applicant from the table above to view their details.</p>
-</div>
+// Check whether a particular application was selected
+if (isset($_GET['application_id'])) {
 
-</div>
+    $applicationId = (int) $_GET['application_id'];
 
-<script>
-const applicants = {
-    nimal: {
-        name: "Nimal",
-        application: "APP-001",
-        employee: "EMP-001",
-        vacancy: "Information Technology Officer",
-        email: "nimal@example.com",
-        phone: "0771234567",
-        department: "IT Division",
-        education: "BSc in Information Technology",
-        experience: "3 years",
-        interview: "INT-001"
-    },
-    kamal: {
-        name: "Kamal",
-        application: "APP-002",
-        employee: "EMP-002",
-        vacancy: "Management Assistant",
-        email: "kamal@example.com",
-        phone: "0711234567",
-        department: "Administration",
-        education: "Diploma in Management",
-        experience: "2 years",
-        interview: "INT-002"
+    // Retrieve applicant and application details
+    // Only allow access if the interviewer is assigned to the interview
+    $stmt = $pdo->prepare("
+        SELECT DISTINCT
+            a.application_id,
+            a.application_date,
+            a.status AS application_status,
+            a.cover_letter,
+            a.remarks,
+            u.user_id,
+            u.full_name,
+            u.employee_id,
+            u.email,
+            u.phone,
+            u.department AS applicant_department,
+            u.job_title AS applicant_job_title,
+            v.job_title AS vacancy_title,
+            v.department AS vacancy_department
+        FROM applications a
+        INNER JOIN users u
+            ON a.applicant_id = u.user_id
+        INNER JOIN vacancies v
+            ON a.vacancy_id = v.vacancy_id
+        INNER JOIN interviews i
+            ON i.application_id = a.application_id
+        INNER JOIN interview_panel_members ipm
+            ON ipm.interview_id = i.interview_id
+        WHERE a.application_id = ?
+          AND ipm.panel_member_id = ?
+        LIMIT 1
+    ");
+
+    $stmt->execute([$applicationId, $interviewerId]);
+    $application = $stmt->fetch();
+
+    if ($application) {
+
+        // Retrieve interviews assigned to this interviewer
+        $stmt = $pdo->prepare("
+            SELECT
+                i.interview_id,
+                i.interview_date,
+                i.interview_time,
+                i.location,
+                i.interview_type,
+                i.status
+            FROM interviews i
+            INNER JOIN interview_panel_members ipm
+                ON ipm.interview_id = i.interview_id
+            WHERE i.application_id = ?
+              AND ipm.panel_member_id = ?
+            ORDER BY i.interview_date DESC, i.interview_time DESC
+        ");
+
+        $stmt->execute([$applicationId, $interviewerId]);
+        $interviews = $stmt->fetchAll();
+
+    } else {
+        $error = "Applicant details not found or you are not assigned to this interview.";
     }
-};
-
-function showApplicant(id) {
-    const a = applicants[id];
-
-    document.getElementById("applicantProfile").innerHTML = `
-        <h3>Applicant Profile - ${a.name}</h3>
-        <div class="details-grid">
-            <div class="detail"><small>Application ID</small>${a.application}</div>
-            <div class="detail"><small>Employee ID</small>${a.employee}</div>
-            <div class="detail"><small>Full Name</small>${a.name}</div>
-            <div class="detail"><small>Vacancy</small>${a.vacancy}</div>
-            <div class="detail"><small>Email Address</small>${a.email}</div>
-            <div class="detail"><small>Contact Number</small>${a.phone}</div>
-            <div class="detail"><small>Department</small>${a.department}</div>
-            <div class="detail"><small>Education</small>${a.education}</div>
-            <div class="detail"><small>Work Experience</small>${a.experience}</div>
-            <div class="detail"><small>Interview ID</small>${a.interview}</div>
-        </div>
-        <br>
-        <h3>Supporting Documents</h3>
-        <div class="document">
-            <span>CV / Resume - ${a.name}.pdf</span>
-            <span class="badge">Uploaded</span>
-        </div>
-        <div class="document">
-            <span>Educational Certificates.pdf</span>
-            <span class="badge">Uploaded</span>
-        </div>
-    `;
 }
-</script>
 
-</body>
-</html>
+// Retrieve the list of applicants assigned to this interviewer
+$stmt = $pdo->prepare("
+    SELECT DISTINCT
+        a.application_id,
+        u.full_name,
+        u.email,
+        v.job_title,
+        v.department,
+        a.application_date,
+        a.status AS application_status
+    FROM interview_panel_members ipm
+    INNER JOIN interviews i
+        ON ipm.interview_id = i.interview_id
+    INNER JOIN applications a
+        ON i.application_id = a.application_id
+    INNER JOIN users u
+        ON a.applicant_id = u.user_id
+    INNER JOIN vacancies v
+        ON a.vacancy_id = v.vacancy_id
+    WHERE ipm.panel_member_id = ?
+    ORDER BY a.application_date DESC
+");
+
+$stmt->execute([$interviewerId]);
+$applicants = $stmt->fetchAll();
+
+include "../includes/header.php";
+include "../includes/sidebar.php";
+?>
+
+<?php if ($error): ?>
+
+    <div class="content-card">
+        <div class="alert alert-danger">
+            <?php echo htmlspecialchars($error); ?>
+        </div>
+
+        <a href="applicants.php" class="btn btn-secondary">
+            Back to Applicants
+        </a>
+    </div>
+
+<?php endif; ?>
+
+
+<?php if ($application): ?>
+
+    <!-- APPLICANT PERSONAL DETAILS -->
+
+    <div class="content-card">
+
+        <h3>Applicant Personal Details</h3>
+
+        <table class="data-table">
+
+            <tbody>
+
+                <tr>
+                    <th>Applicant ID</th>
+                    <td><?php echo $application['user_id']; ?></td>
+                </tr>
+
+                <tr>
+                    <th>Full Name</th>
+                    <td>
+                        <?php echo htmlspecialchars($application['full_name']); ?>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Employee ID</th>
+                    <td>
+                        <?php echo htmlspecialchars($application['employee_id'] ?? 'Not provided'); ?>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Email</th>
+                    <td>
+                        <?php echo htmlspecialchars($application['email']); ?>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Phone</th>
+                    <td>
+                        <?php echo htmlspecialchars($application['phone'] ?? 'Not provided'); ?>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Department</th>
+                    <td>
+                        <?php echo htmlspecialchars($application['applicant_department'] ?? 'Not provided'); ?>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Current Job Title</th>
+                    <td>
+                        <?php echo htmlspecialchars($application['applicant_job_title'] ?? 'Not provided'); ?>
+                    </td>
+                </tr>
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+
+    <!-- APPLICATION DETAILS -->
+
+    <div class="content-card">
+
+        <h3>Application Details</h3>
+
+        <table class="data-table">
+
+            <tbody>
+
+                <tr>
+                    <th>Application ID</th>
+                    <td><?php echo $application['application_id']; ?></td>
+                </tr>
+
+                <tr>
+                    <th>Applied Vacancy</th>
+                    <td>
+                        <?php echo htmlspecialchars($application['vacancy_title']); ?>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Vacancy Department</th>
+                    <td>
+                        <?php echo htmlspecialchars($application['vacancy_department']); ?>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Application Date</th>
+                    <td>
+                        <?php echo htmlspecialchars($application['application_date']); ?>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Application Status</th>
+                    <td>
+                        <?php echo htmlspecialchars(ucwords(str_replace('_', ' ', $application['application_status']))); ?>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Cover Letter</th>
+                    <td>
+                        <?php
+                        echo $application['cover_letter']
+                            ? nl2br(htmlspecialchars($application['cover_letter']))
+                            : 'No cover letter provided.';
+                        ?>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Recruitment Remarks</th>
+                    <td>
+                        <?php
+                        echo $application['remarks']
+                            ? nl2br(htmlspecialchars($application['remarks']))
+                            : 'No remarks available.';
+                        ?>
+                    </td>
+                </tr>
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+
+    <!-- INTERVIEW DETAILS -->
+
+    <div class="content-card">
+
+        <h3>Interview Details</h3>
+
+        <div class="table-responsive">
+
+            <table class="data-table">
+
+                <thead>
+                    <tr>
+                        <th>Interview ID</th>
+                        <th>Date</th>
+                        <th>Time</th>
+                        <th>Type</th>
+                        <th>Location</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    <?php foreach ($interviews as $interview): ?>
+
+                        <tr>
+
+                            <td><?php echo $interview['interview_id']; ?></td>
+
+                            <td>
+                                <?php echo htmlspecialchars($interview['interview_date']); ?>
+                            </td>
+
+                            <td>
+                                <?php echo date(
+                                    'h:i A',
+                                    strtotime($interview['interview_time'])
+                                ); ?>
+                            </td>
+
+                            <td>
+                                <?php echo htmlspecialchars(ucfirst($interview['interview_type'])); ?>
+                            </td>
+
+                            <td>
+                                <?php echo htmlspecialchars($interview['location'] ?? 'Not specified'); ?>
+                            </td>
+
+                            <td>
+                                <?php echo htmlspecialchars(ucfirst($interview['status'])); ?>
+                            </td>
+
+                        </tr>
+
+                    <?php endforeach; ?>
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </div>
+
+    <a href="assigned_interviews.php" class="btn btn-secondary">
+        Back to Assigned Interviews
+    </a>
+
+<?php endif; ?>
+
+
+<!-- APPLICANT LIST -->
+
+<div class="content-card">
+
+    <h3>Applicants Assigned to Me</h3>
+
+    <div class="table-responsive">
+
+        <table class="data-table">
+
+            <thead>
+
+                <tr>
+                    <th>Application ID</th>
+                    <th>Applicant Name</th>
+                    <th>Email</th>
+                    <th>Vacancy</th>
+                    <th>Department</th>
+                    <th>Application Date</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+
+            </thead>
+
+            <tbody>
+
+                <?php if ($applicants): ?>
+
+                    <?php foreach ($applicants as $applicant): ?>
+
+                        <tr>
+
+                            <td>
+                                <?php echo $applicant['application_id']; ?>
+                            </td>
+
+                            <td>
+                                <?php echo htmlspecialchars($applicant['full_name']); ?>
+                            </td>
+
+                            <td>
+                                <?php echo htmlspecialchars($applicant['email']); ?>
+                            </td>
+
+                            <td>
+                                <?php echo htmlspecialchars($applicant['job_title']); ?>
+                            </td>
+
+                            <td>
+                                <?php echo htmlspecialchars($applicant['department']); ?>
+                            </td>
+
+                            <td>
+                                <?php echo htmlspecialchars($applicant['application_date']); ?>
+                            </td>
+
+                            <td>
+                                <?php echo htmlspecialchars(
+                                    ucwords(str_replace('_', ' ', $applicant['application_status']))
+                                ); ?>
+                            </td>
+
+                            <td>
+
+                                <a
+                                    href="applicants.php?application_id=<?php echo $applicant['application_id']; ?>"
+                                    class="btn btn-primary"
+                                >
+                                    View
+                                </a>
+
+                            </td>
+
+                        </tr>
+
+                    <?php endforeach; ?>
+
+                <?php else: ?>
+
+                    <tr>
+                        <td colspan="8">
+                            No applicants assigned to you yet.
+                        </td>
+                    </tr>
+
+                <?php endif; ?>
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+</div>
+
+<?php include "../includes/footer.php"; ?>

@@ -10,46 +10,79 @@ if (!isset($_SESSION['user_id'])) {
     exit;
 }
 
-$userId = $_SESSION['user_id'];
+$userId = (int) $_SESSION['user_id'];
+
+// Create a CSRF token
+if (empty($_SESSION['notifications_csrf_token'])) {
+    $_SESSION['notifications_csrf_token'] = bin2hex(random_bytes(32));
+}
+
 $message = '';
 
-// Mark notification as read
-if ($_SERVER['REQUEST_METHOD'] === 'POST'
-    && isset($_POST['mark_read'])) {
+// Handle notification actions
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-    $notificationId = (int) $_POST['notification_id'];
+    // Validate CSRF token
+    if (
+        !isset($_POST['csrf_token']) ||
+        !hash_equals(
+            $_SESSION['notifications_csrf_token'],
+            $_POST['csrf_token']
+        )
+    ) {
+        die('Invalid request. Please refresh the page and try again.');
+    }
 
-    $stmt = $pdo->prepare("
-        UPDATE notifications
-        SET is_read = 1
-        WHERE notification_id = :notification_id
-        AND user_id = :user_id
-    ");
+    // Mark one notification as read
+    if (isset($_POST['mark_read'])) {
 
-    $stmt->execute([
-        'notification_id' => $notificationId,
-        'user_id' => $userId
-    ]);
+        $notificationId = (int) ($_POST['notification_id'] ?? 0);
 
-    $message = 'Notification marked as read.';
+        $stmt = $pdo->prepare("
+            UPDATE notifications
+            SET is_read = 1
+            WHERE notification_id = :notification_id
+            AND user_id = :user_id
+        ");
+
+        $stmt->execute([
+            'notification_id' => $notificationId,
+            'user_id' => $userId
+        ]);
+
+        $_SESSION['notification_message'] =
+            'Notification marked as read.';
+    }
+
+    // Mark all notifications as read
+    elseif (isset($_POST['mark_all_read'])) {
+
+        $stmt = $pdo->prepare("
+            UPDATE notifications
+            SET is_read = 1
+            WHERE user_id = :user_id
+        ");
+
+        $stmt->execute([
+            'user_id' => $userId
+        ]);
+
+        $_SESSION['notification_message'] =
+            'All notifications marked as read.';
+    }
+
+    // Redirect to prevent form resubmission
+    header('Location: notifications.php');
+    exit;
 }
 
-// Mark all notifications as read
-if ($_SERVER['REQUEST_METHOD'] === 'POST'
-    && isset($_POST['mark_all_read'])) {
-
-    $stmt = $pdo->prepare("
-        UPDATE notifications
-        SET is_read = 1
-        WHERE user_id = :user_id
-    ");
-
-    $stmt->execute(['user_id' => $userId]);
-
-    $message = 'All notifications marked as read.';
+// Get success message after redirect
+if (isset($_SESSION['notification_message'])) {
+    $message = $_SESSION['notification_message'];
+    unset($_SESSION['notification_message']);
 }
 
-// Get notifications for current user
+// Get notifications belonging to the logged-in user
 $stmt = $pdo->prepare("
     SELECT *
     FROM notifications
@@ -57,9 +90,20 @@ $stmt = $pdo->prepare("
     ORDER BY created_at DESC
 ");
 
-$stmt->execute(['user_id' => $userId]);
+$stmt->execute([
+    'user_id' => $userId
+]);
 
 $notifications = $stmt->fetchAll();
+
+// Count unread notifications
+$unreadCount = 0;
+
+foreach ($notifications as $notification) {
+    if ((int) $notification['is_read'] === 0) {
+        $unreadCount++;
+    }
+}
 
 $pageTitle = 'Notifications';
 $pageSubtitle = 'View your system notifications';
@@ -75,32 +119,53 @@ include 'includes/sidebar.php';
         <div>
             <h3>My Notifications</h3>
             <p>Stay updated with your recruitment activities.</p>
+
+            <p>
+                Unread Notifications:
+                <strong><?php echo $unreadCount; ?></strong>
+            </p>
         </div>
 
-        <?php if (!empty($notifications)): ?>
+        <?php if ($unreadCount > 0): ?>
+
             <form method="POST">
+
+                <input type="hidden"
+                       name="csrf_token"
+                       value="<?php echo htmlspecialchars(
+                           $_SESSION['notifications_csrf_token']
+                       ); ?>">
+
                 <button type="submit"
                         name="mark_all_read"
                         class="btn btn-secondary">
                     Mark All as Read
                 </button>
+
             </form>
+
         <?php endif; ?>
 
     </div>
 
     <?php if ($message !== ''): ?>
+
         <div class="alert alert-success">
             <?php echo htmlspecialchars($message); ?>
         </div>
+
     <?php endif; ?>
 
     <?php if (empty($notifications)): ?>
 
         <div class="empty-notifications">
+
             <div class="empty-icon">🔔</div>
+
             <h3>No Notifications</h3>
+
             <p>You don't have any notifications yet.</p>
+
         </div>
 
     <?php else: ?>
@@ -109,9 +174,11 @@ include 'includes/sidebar.php';
 
             <?php foreach ($notifications as $notification): ?>
 
-                <div class="notification-item
-                    <?php echo $notification['is_read'] == 0
-                        ? 'unread' : 'read'; ?>">
+                <div class="notification-item <?php
+                    echo (int) $notification['is_read'] === 0
+                        ? 'unread'
+                        : 'read';
+                ?>">
 
                     <div class="notification-item-icon">
                         🔔
@@ -138,21 +205,31 @@ include 'includes/sidebar.php';
                             ); ?>
                         </span>
 
-                        <?php if ($notification['is_read'] == 0): ?>
+                        <?php if ((int) $notification['is_read'] === 0): ?>
+
                             <span class="badge badge-warning">
                                 Unread
                             </span>
+
                         <?php else: ?>
+
                             <span class="badge badge-success">
                                 Read
                             </span>
+
                         <?php endif; ?>
 
                     </div>
 
-                    <?php if ($notification['is_read'] == 0): ?>
+                    <?php if ((int) $notification['is_read'] === 0): ?>
 
                         <form method="POST">
+
+                            <input type="hidden"
+                                   name="csrf_token"
+                                   value="<?php echo htmlspecialchars(
+                                       $_SESSION['notifications_csrf_token']
+                                   ); ?>">
 
                             <input type="hidden"
                                    name="notification_id"

@@ -326,11 +326,7 @@ button:hover {
 
     </select>
 
-    <div class="info">
-        Employee accounts are activated automatically.
-        Administrator, Recruitment, Interview Panel and
-        Management accounts require administrator approval.
-    </div>
+ 
 
     <label>Password *</label>
 

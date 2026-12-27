@@ -1,317 +1,377 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Applicant Profile</title>
+<?php
+session_start();
 
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: Arial, sans-serif;
-        }
+// Allow only logged-in applicants
+if (
+    !isset($_SESSION['user_id']) ||
+    !isset($_SESSION['role']) ||
+    $_SESSION['role'] !== 'applicant'
+) {
+    header("Location: ../login.php");
+    exit();
+}
 
-        body {
-            background: #f4f6fa;
-            color: #263247;
-        }
+require_once '../config/database.php';
 
-        .sidebar {
-            width: 240px;
-            height: 100vh;
-            background: #172b4d;
-            color: white;
-            position: fixed;
-            padding: 25px 18px;
-        }
+$userId = $_SESSION['user_id'];
 
-        .sidebar h2 {
-            font-size: 20px;
-            margin-bottom: 35px;
-        }
+$successMessage = '';
+$errorMessage = '';
 
-        .sidebar a {
-            display: block;
-            color: #dce5f5;
-            text-decoration: none;
-            padding: 14px;
-            margin-bottom: 8px;
-            border-radius: 7px;
-        }
+// Create CSRF token
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
 
-        .sidebar a:hover,
-        .sidebar a.active {
-            background: #315b9b;
-            color: white;
-        }
+// Handle form submissions
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-        .main {
-            margin-left: 240px;
-            padding: 30px;
-        }
+    // Validate CSRF token
+    if (
+        !isset($_POST['csrf_token']) ||
+        !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])
+    ) {
+        $_SESSION['profile_error'] = "Invalid request. Please try again.";
+    } else {
 
-        .header {
-            margin-bottom: 25px;
-        }
+        $action = $_POST['action'] ?? '';
 
-        .header p {
-            color: #718096;
-            margin-top: 8px;
-        }
+        // Update personal information
+        if ($action === 'update_profile') {
 
-        .profile-container {
-            background: white;
-            padding: 30px;
-            border-radius: 12px;
-            max-width: 1000px;
-        }
+            $fullName = trim($_POST['full_name'] ?? '');
+            $phone = trim($_POST['phone'] ?? '');
+            $department = trim($_POST['department'] ?? '');
+            $jobTitle = trim($_POST['job_title'] ?? '');
 
-        .profile-top {
-            display: flex;
-            align-items: center;
-            gap: 20px;
-            padding-bottom: 25px;
-            border-bottom: 1px solid #edf0f5;
-            margin-bottom: 25px;
-        }
+            if ($fullName === '') {
+                $_SESSION['profile_error'] = "Full name is required.";
+            } else {
+                try {
+                    $stmt = $pdo->prepare("
+                        UPDATE users
+                        SET full_name = ?,
+                            phone = ?,
+                            department = ?,
+                            job_title = ?
+                        WHERE user_id = ? AND role = 'applicant'
+                    ");
 
-        .avatar {
-            width: 85px;
-            height: 85px;
-            background: #315b9b;
-            color: white;
-            border-radius: 50%;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            font-size: 30px;
-            font-weight: bold;
-        }
+                    $stmt->execute([
+                        $fullName,
+                        $phone !== '' ? $phone : null,
+                        $department !== '' ? $department : null,
+                        $jobTitle !== '' ? $jobTitle : null,
+                        $userId
+                    ]);
 
-        .profile-top p {
-            color: #718096;
-            margin-top: 7px;
-        }
+                    $_SESSION['full_name'] = $fullName;
+                    $_SESSION['profile_success'] =
+                        "Your profile information has been updated.";
 
-        .section {
-            margin-bottom: 30px;
-        }
-
-        .section h2 {
-            font-size: 19px;
-            color: #315b9b;
-            margin-bottom: 20px;
-            border-bottom: 1px solid #edf0f5;
-            padding-bottom: 12px;
-        }
-
-        .form-grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 20px;
-        }
-
-        .field {
-            display: flex;
-            flex-direction: column;
-        }
-
-        label {
-            font-size: 14px;
-            font-weight: bold;
-            margin-bottom: 8px;
-        }
-
-        input, textarea {
-            padding: 12px;
-            border: 1px solid #dce2eb;
-            border-radius: 6px;
-            font-size: 14px;
-        }
-
-        input:disabled {
-            background: #f1f3f7;
-            color: #718096;
-        }
-
-        textarea {
-            resize: vertical;
-            min-height: 80px;
-        }
-
-        .button {
-            background: #315b9b;
-            color: white;
-            border: none;
-            padding: 12px 22px;
-            border-radius: 6px;
-            cursor: pointer;
-        }
-
-        .password-section {
-            background: #f8faff;
-            padding: 22px;
-            border-radius: 10px;
-        }
-
-        @media(max-width: 800px) {
-            .sidebar {
-                width: 100%;
-                height: auto;
-                position: relative;
-            }
-
-            .main {
-                margin-left: 0;
-            }
-
-            .form-grid {
-                grid-template-columns: 1fr;
-            }
-
-            .profile-top {
-                flex-wrap: wrap;
+                } catch (PDOException $e) {
+                    $_SESSION['profile_error'] =
+                        "Unable to update your profile. Please try again.";
+                }
             }
         }
-    </style>
-</head>
 
-<body>
+        // Change password
+        elseif ($action === 'change_password') {
 
-<div class="sidebar">
-    <h2>Job Tracking System</h2>
+            $currentPassword = $_POST['current_password'] ?? '';
+            $newPassword = $_POST['new_password'] ?? '';
+            $confirmPassword = $_POST['confirm_password'] ?? '';
 
-    <a href="dashboard.php">Dashboard</a>
-    <a href="vacancies.php">Available Vacancies</a>
-    <a href="my_applications.php">My Applications</a>
-    <a href="application_status.php">Application Status</a>
-    <a href="profile.php" class="active">My Profile</a>
-    <a href="../logout.php">Logout</a>
+            if (
+                $currentPassword === '' ||
+                $newPassword === '' ||
+                $confirmPassword === ''
+            ) {
+                $_SESSION['profile_error'] =
+                    "Please complete all password fields.";
+            } elseif (strlen($newPassword) < 8) {
+                $_SESSION['profile_error'] =
+                    "Your new password must contain at least 8 characters.";
+            } elseif ($newPassword !== $confirmPassword) {
+                $_SESSION['profile_error'] =
+                    "The new password and confirmation do not match.";
+            } else {
+                $stmt = $pdo->prepare("
+                    SELECT password
+                    FROM users
+                    WHERE user_id = ? AND role = 'applicant'
+                ");
+                $stmt->execute([$userId]);
+                $userPassword = $stmt->fetchColumn();
+
+                if (!$userPassword || !password_verify($currentPassword, $userPassword)) {
+                    $_SESSION['profile_error'] =
+                        "Your current password is incorrect.";
+                } else {
+                    $hashedPassword = password_hash(
+                        $newPassword,
+                        PASSWORD_DEFAULT
+                    );
+
+                    $stmt = $pdo->prepare("
+                        UPDATE users
+                        SET password = ?
+                        WHERE user_id = ? AND role = 'applicant'
+                    ");
+
+                    $stmt->execute([$hashedPassword, $userId]);
+
+                    $_SESSION['profile_success'] =
+                        "Your password has been changed successfully.";
+                }
+            }
+        }
+    }
+
+    // Redirect to prevent form resubmission
+    header("Location: profile.php");
+    exit();
+}
+
+// Display messages after redirect
+if (isset($_SESSION['profile_success'])) {
+    $successMessage = $_SESSION['profile_success'];
+    unset($_SESSION['profile_success']);
+}
+
+if (isset($_SESSION['profile_error'])) {
+    $errorMessage = $_SESSION['profile_error'];
+    unset($_SESSION['profile_error']);
+}
+
+// Get applicant details
+$stmt = $pdo->prepare("
+    SELECT
+        user_id,
+        full_name,
+        employee_id,
+        email,
+        phone,
+        department,
+        job_title,
+        role,
+        account_status,
+        created_at
+    FROM users
+    WHERE user_id = ? AND role = 'applicant'
+");
+
+$stmt->execute([$userId]);
+$user = $stmt->fetch();
+
+if (!$user) {
+    session_destroy();
+    header("Location: ../login.php");
+    exit();
+}
+
+// Escape output
+function e($value) {
+    return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
+}
+
+include '../includes/header.php';
+include '../includes/sidebar.php';
+?>
+
+<div class="page-header">
+    <h2>My Profile</h2>
+    <p>View and manage your personal information and account security.</p>
 </div>
 
-<div class="main">
+<?php if ($successMessage): ?>
+    <div class="alert alert-success">
+        <?php echo e($successMessage); ?>
+    </div>
+<?php endif; ?>
 
-    <div class="header">
-        <h1>My Profile</h1>
-        <p>View and update your personal information.</p>
+<?php if ($errorMessage): ?>
+    <div class="alert alert-danger">
+        <?php echo e($errorMessage); ?>
+    </div>
+<?php endif; ?>
+
+
+<!-- Personal Information -->
+<div class="content-card">
+
+    <div class="card-header">
+        <h3>Personal Information</h3>
     </div>
 
-    <div class="profile-container">
+    <div class="card-body">
 
-        <div class="profile-top">
+        <form method="POST" action="profile.php">
 
-            <div class="avatar">JD</div>
+            <input type="hidden" name="csrf_token"
+                   value="<?php echo e($_SESSION['csrf_token']); ?>">
 
-            <div>
-                <h2>John Doe</h2>
-                <p>Applicant | Employee ID: EMP-001</p>
-                <p>john.doe@gmail.com</p>
+            <input type="hidden" name="action"
+                   value="update_profile">
+
+            <div class="form-group">
+                <label>Full Name</label>
+                <input
+                    type="text"
+                    name="full_name"
+                    class="form-control"
+                    value="<?php echo e($user['full_name']); ?>"
+                    maxlength="150"
+                    required
+                >
             </div>
 
-        </div>
-
-        <div class="section">
-
-            <h2>Personal Information</h2>
-
-            <form>
-
-                <div class="form-grid">
-
-                    <div class="field">
-                        <label>Full Name</label>
-                        <input type="text" value="John Doe">
-                    </div>
-
-                    <div class="field">
-                        <label>Employee ID</label>
-                        <input type="text" value="EMP-001" disabled>
-                    </div>
-
-                    <div class="field">
-                        <label>Email Address</label>
-                        <input type="email" value="john.doe@gmail.com" disabled>
-                    </div>
-
-                    <div class="field">
-                        <label>Contact Number</label>
-                        <input type="tel" value="0771234567">
-                    </div>
-
-                    <div class="field">
-                        <label>Department</label>
-                        <input type="text" value="Information Technology">
-                    </div>
-
-                    <div class="field">
-                        <label>Current Designation</label>
-                        <input type="text" value="Development Officer">
-                    </div>
-
-                    <div class="field">
-                        <label>NIC Number</label>
-                        <input type="text" value="199012345678">
-                    </div>
-
-                    <div class="field">
-                        <label>Date of Birth</label>
-                        <input type="date" value="1990-05-15">
-                    </div>
-
-                    <div class="field" style="grid-column: 1 / -1;">
-                        <label>Address</label>
-                        <textarea>Colombo, Sri Lanka</textarea>
-                    </div>
-
-                </div>
-
-                <br>
-
-                <button type="button" class="button">
-                    Update Profile
-                </button>
-
-            </form>
-
-        </div>
-
-        <div class="section password-section">
-
-            <h2>Change Password</h2>
-
-            <div class="form-grid">
-
-                <div class="field">
-                    <label>Current Password</label>
-                    <input type="password" placeholder="Enter current password">
-                </div>
-
-                <div class="field">
-                    <label>New Password</label>
-                    <input type="password" placeholder="Enter new password">
-                </div>
-
-                <div class="field">
-                    <label>Confirm New Password</label>
-                    <input type="password" placeholder="Confirm new password">
-                </div>
-
+            <div class="form-group">
+                <label>Employee ID</label>
+                <input
+                    type="text"
+                    class="form-control"
+                    value="<?php echo e($user['employee_id']); ?>"
+                    readonly
+                >
             </div>
 
-            <br>
+            <div class="form-group">
+                <label>Email Address</label>
+                <input
+                    type="email"
+                    class="form-control"
+                    value="<?php echo e($user['email']); ?>"
+                    readonly
+                >
+            </div>
 
-            <button type="button" class="button">
+            <div class="form-group">
+                <label>Phone Number</label>
+                <input
+                    type="text"
+                    name="phone"
+                    class="form-control"
+                    value="<?php echo e($user['phone']); ?>"
+                    maxlength="20"
+                >
+            </div>
+
+            <div class="form-group">
+                <label>Department</label>
+                <input
+                    type="text"
+                    name="department"
+                    class="form-control"
+                    value="<?php echo e($user['department']); ?>"
+                    maxlength="150"
+                >
+            </div>
+
+            <div class="form-group">
+                <label>Job Title</label>
+                <input
+                    type="text"
+                    name="job_title"
+                    class="form-control"
+                    value="<?php echo e($user['job_title']); ?>"
+                    maxlength="150"
+                >
+            </div>
+
+            <div class="form-group">
+                <label>Account Role</label>
+                <input
+                    type="text"
+                    class="form-control"
+                    value="<?php echo e(ucfirst($user['role'])); ?>"
+                    readonly
+                >
+            </div>
+
+            <div class="form-group">
+                <label>Account Status</label>
+                <input
+                    type="text"
+                    class="form-control"
+                    value="<?php echo e(ucfirst($user['account_status'])); ?>"
+                    readonly
+                >
+            </div>
+
+            <button type="submit" class="btn btn-primary">
+                Update Profile
+            </button>
+
+        </form>
+
+    </div>
+</div>
+
+
+<!-- Change Password -->
+<div class="content-card">
+
+    <div class="card-header">
+        <h3>Change Password</h3>
+    </div>
+
+    <div class="card-body">
+
+        <form method="POST" action="profile.php">
+
+            <input type="hidden" name="csrf_token"
+                   value="<?php echo e($_SESSION['csrf_token']); ?>">
+
+            <input type="hidden" name="action"
+                   value="change_password">
+
+            <div class="form-group">
+                <label>Current Password</label>
+                <input
+                    type="password"
+                    name="current_password"
+                    class="form-control"
+                    autocomplete="current-password"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label>New Password</label>
+                <input
+                    type="password"
+                    name="new_password"
+                    class="form-control"
+                    minlength="8"
+                    autocomplete="new-password"
+                    required
+                >
+                <small>Minimum 8 characters.</small>
+            </div>
+
+            <div class="form-group">
+                <label>Confirm New Password</label>
+                <input
+                    type="password"
+                    name="confirm_password"
+                    class="form-control"
+                    minlength="8"
+                    autocomplete="new-password"
+                    required
+                >
+            </div>
+
+            <button type="submit" class="btn btn-primary">
                 Change Password
             </button>
 
-        </div>
+        </form>
 
     </div>
-
 </div>
 
-</body>
-</html>
+
+<?php include '../includes/footer.php'; ?>

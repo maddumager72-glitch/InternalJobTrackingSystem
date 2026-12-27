@@ -133,7 +133,5 @@ if (isset($_SESSION['user_id'])) {
 
     </header>
 
-    <!-- APP BODY -->
-    <div class="app-body">
-</body>
-</html>
+<!-- APP BODY -->
+<div class="app-body">

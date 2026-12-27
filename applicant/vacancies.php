@@ -1,271 +1,253 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Available Vacancies</title>
+<?php
+session_start();
 
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: Arial, sans-serif;
-        }
+require_once '../config/database.php';
 
-        body {
-            background: #f4f6fa;
-            color: #263247;
-        }
+// Check applicant login
+if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'applicant') {
+    header('Location: ../login.php');
+    exit;
+}
 
-        .sidebar {
-            width: 240px;
-            height: 100vh;
-            background: #172b4d;
-            color: white;
-            position: fixed;
-            padding: 25px 18px;
-        }
+$search = trim($_GET['search'] ?? '');
+$department = trim($_GET['department'] ?? '');
 
-        .sidebar h2 {
-            font-size: 20px;
-            margin-bottom: 35px;
-        }
+// Get available departments from published vacancies
+$departmentStmt = $pdo->query("
+    SELECT DISTINCT department
+    FROM vacancies
+    WHERE status = 'published'
+      AND opening_date <= CURDATE()
+      AND closing_date >= CURDATE()
+    ORDER BY department ASC
+");
 
-        .sidebar a {
-            display: block;
-            color: #dce5f5;
-            text-decoration: none;
-            padding: 14px;
-            margin-bottom: 8px;
-            border-radius: 7px;
-        }
+$departments = $departmentStmt->fetchAll(PDO::FETCH_COLUMN);
 
-        .sidebar a:hover,
-        .sidebar a.active {
-            background: #315b9b;
-            color: white;
-        }
+// Build vacancy search query
+$sql = "
+    SELECT
+        vacancy_id,
+        job_title,
+        department,
+        description,
+        qualifications,
+        requirements,
+        number_of_positions,
+        opening_date,
+        closing_date
+    FROM vacancies
+    WHERE status = 'published'
+      AND opening_date <= CURDATE()
+      AND closing_date >= CURDATE()
+";
 
-        .main {
-            margin-left: 240px;
-            padding: 30px;
-        }
+$params = [];
 
-        .header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 25px;
-        }
+// Search by title, department, description and qualifications
+if ($search !== '') {
+    $sql .= "
+        AND (
+            job_title LIKE :search1
+            OR department LIKE :search2
+            OR description LIKE :search3
+            OR qualifications LIKE :search4
+            OR requirements LIKE :search5
+        )
+    ";
 
-        .header h1 {
-            font-size: 26px;
-        }
+    $keyword = '%' . $search . '%';
 
-        .search-area {
-            background: white;
-            padding: 20px;
-            border-radius: 10px;
-            margin-bottom: 25px;
-            display: flex;
-            gap: 15px;
-            flex-wrap: wrap;
-        }
+    $params['search1'] = $keyword;
+    $params['search2'] = $keyword;
+    $params['search3'] = $keyword;
+    $params['search4'] = $keyword;
+    $params['search5'] = $keyword;
+}
 
-        input, select {
-            padding: 12px;
-            border: 1px solid #dce2eb;
-            border-radius: 6px;
-            font-size: 14px;
-            flex: 1;
-            min-width: 180px;
-        }
+// Department filter
+if ($department !== '') {
+    $sql .= " AND department = :department";
+    $params['department'] = $department;
+}
 
-        .vacancy-list {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 20px;
-        }
+$sql .= " ORDER BY closing_date ASC";
 
-        .vacancy-card {
-            background: white;
-            padding: 23px;
-            border-radius: 10px;
-            box-shadow: 0 2px 8px #0000000d;
-        }
+$stmt = $pdo->prepare($sql);
+$stmt->execute($params);
 
-        .vacancy-card h2 {
-            font-size: 19px;
-            margin-bottom: 12px;
-        }
+$vacancies = $stmt->fetchAll();
 
-        .department {
-            color: #315b9b;
-            font-weight: bold;
-            margin-bottom: 15px;
-        }
+$pageTitle = 'Available Vacancies';
+$pageSubtitle = 'Search and explore current job opportunities';
 
-        .details {
-            color: #718096;
-            line-height: 1.9;
-            font-size: 14px;
-        }
+include '../includes/header.php';
+include '../includes/sidebar.php';
+?>
 
-        .vacancy-card a {
-            display: inline-block;
-            background: #315b9b;
-            color: white;
-            padding: 10px 18px;
-            text-decoration: none;
-            border-radius: 6px;
-            margin-top: 18px;
-        }
+<div class="dashboard-section">
 
-        .vacancy-card a:hover {
-            background: #234575;
-        }
+    <!-- Search Section -->
+    <div class="card">
 
-        .tag {
-            display: inline-block;
-            background: #e7f0ff;
-            color: #315b9b;
-            padding: 6px 10px;
-            border-radius: 15px;
-            font-size: 12px;
-            margin-bottom: 15px;
-        }
+        <div class="section-header">
+            <div>
+                <h3>Find Your Next Opportunity</h3>
+                <p>Search for vacancies based on job title, department or keywords.</p>
+            </div>
+        </div>
 
-        @media(max-width: 900px) {
-            .vacancy-list {
-                grid-template-columns: 1fr;
-            }
-        }
+        <form method="GET" action="vacancies.php">
 
-        @media(max-width: 800px) {
-            .sidebar {
-                width: 100%;
-                height: auto;
-                position: relative;
-            }
+            <div class="form-group">
+                <label for="search">Search Vacancies</label>
 
-            .main {
-                margin-left: 0;
-            }
+                <input
+                    type="text"
+                    id="search"
+                    name="search"
+                    class="form-control"
+                    placeholder="Enter job title, department or keyword..."
+                    value="<?php echo htmlspecialchars($search); ?>"
+                >
+            </div>
 
-            .header {
-                flex-wrap: wrap;
-                gap: 10px;
-            }
-        }
-    </style>
-</head>
+          
 
-<body>
+            <div class="quick-actions">
 
-<div class="sidebar">
-    <h2>Job Tracking System</h2>
+                <button type="submit" class="btn btn-primary">
+                    Search Vacancies
+                </button>
 
-    <a href="dashboard.php">Dashboard</a>
-    <a href="vacancies.php" class="active">Available Vacancies</a>
-    <a href="my_applications.php">My Applications</a>
-    <a href="application_status.php">Application Status</a>
-    <a href="profile.php">My Profile</a>
-    <a href="../logout.php">Logout</a>
-</div>
+                <a href="vacancies.php" class="btn btn-secondary">
+                    Clear Search
+                </a>
 
-<div class="main">
+            </div>
 
-    <div class="header">
-        <h1>Available Vacancies</h1>
-        <p>Applicant Portal</p>
+        </form>
+
     </div>
 
-    <div class="search-area">
-        <input type="text" placeholder="Search job title...">
+    <!-- Vacancy Results -->
+    <div class="card">
 
-        <select>
-            <option value="">All Departments</option>
-            <option>Administration</option>
-            <option>Information Technology</option>
-            <option>Planning</option>
-            <option>Finance</option>
-        </select>
-
-        <select>
-            <option value="">All Employment Types</option>
-            <option>Permanent</option>
-            <option>Contract</option>
-            <option>Temporary</option>
-        </select>
-    </div>
-
-    <div class="vacancy-list">
-
-        <div class="vacancy-card">
-            <span class="tag">Open for Applications</span>
-            <h2>Information Technology Officer</h2>
-            <p class="department">Information Technology Division</p>
-
-            <div class="details">
-                <p><strong>Vacancy ID:</strong> VAC-001</p>
-                <p><strong>Employment:</strong> Permanent</p>
-                <p><strong>Number of Vacancies:</strong> 02</p>
-                <p><strong>Closing Date:</strong> 30 November 2026</p>
+        <div class="section-header">
+            <div>
+                <h3>Available Job Opportunities</h3>
+                <p>
+                    <?php echo count($vacancies); ?>
+                    vacancy/vacancies found.
+                </p>
             </div>
-
-            <a href="vacancy_details.php">View Details</a>
         </div>
 
-        <div class="vacancy-card">
-            <span class="tag">Open for Applications</span>
-            <h2>Management Assistant</h2>
-            <p class="department">Administration Division</p>
+        <?php if (empty($vacancies)): ?>
 
-            <div class="details">
-                <p><strong>Vacancy ID:</strong> VAC-002</p>
-                <p><strong>Employment:</strong> Permanent</p>
-                <p><strong>Number of Vacancies:</strong> 03</p>
-                <p><strong>Closing Date:</strong> 05 December 2026</p>
+            <div class="empty-notifications">
+                <h3>No Vacancies Found</h3>
+
+                <p>
+                    No vacancies match your search.
+                    Try another keyword or department.
+                </p>
+
             </div>
 
-            <a href="vacancy_details.php">View Details</a>
-        </div>
+        <?php else: ?>
 
-        <div class="vacancy-card">
-            <span class="tag">Open for Applications</span>
-            <h2>Development Officer</h2>
-            <p class="department">Planning Division</p>
+            <div class="vacancy-list">
 
-            <div class="details">
-                <p><strong>Vacancy ID:</strong> VAC-003</p>
-                <p><strong>Employment:</strong> Contract</p>
-                <p><strong>Number of Vacancies:</strong> 01</p>
-                <p><strong>Closing Date:</strong> 10 December 2026</p>
+                <?php foreach ($vacancies as $vacancy): ?>
+
+                    <div class="vacancy-card">
+
+                        <div class="vacancy-card-header">
+
+                            <div>
+                                <h3>
+                                    <?php echo htmlspecialchars(
+                                        $vacancy['job_title']
+                                    ); ?>
+                                </h3>
+
+                                <p>
+                                    <?php echo htmlspecialchars(
+                                        $vacancy['department']
+                                    ); ?>
+                                </p>
+                            </div>
+
+                            <span class="status-badge">
+                                Published
+                            </span>
+
+                        </div>
+
+                        <div class="vacancy-info">
+
+                            <div>
+                                <strong>Positions</strong>
+                                <p>
+                                    <?php echo (int)
+                                        $vacancy['number_of_positions']; ?>
+                                </p>
+                            </div>
+
+                            <div>
+                                <strong>Opening Date</strong>
+                                <p>
+                                    <?php echo date(
+                                        'd M Y',
+                                        strtotime($vacancy['opening_date'])
+                                    ); ?>
+                                </p>
+                            </div>
+
+                            <div>
+                                <strong>Closing Date</strong>
+                                <p>
+                                    <?php echo date(
+                                        'd M Y',
+                                        strtotime($vacancy['closing_date'])
+                                    ); ?>
+                                </p>
+                            </div>
+
+                        </div>
+
+                        <div class="vacancy-actions">
+
+                            <a
+                                href="view_vacancy.php?id=<?php echo (int)
+                                    $vacancy['vacancy_id']; ?>"
+                                class="btn btn-secondary"
+                            >
+                                View Details
+                            </a>
+
+                            <a
+                                href="apply_vacancy.php?id=<?php echo (int)
+                                    $vacancy['vacancy_id']; ?>"
+                                class="btn btn-primary"
+                            >
+                                Apply Now
+                            </a>
+
+                        </div>
+
+                    </div>
+
+                <?php endforeach; ?>
+
             </div>
 
-            <a href="vacancy_details.php">View Details</a>
-        </div>
-
-        <div class="vacancy-card">
-            <span class="tag">Open for Applications</span>
-            <h2>Accounts Assistant</h2>
-            <p class="department">Finance Division</p>
-
-            <div class="details">
-                <p><strong>Vacancy ID:</strong> VAC-004</p>
-                <p><strong>Employment:</strong> Permanent</p>
-                <p><strong>Number of Vacancies:</strong> 02</p>
-                <p><strong>Closing Date:</strong> 15 December 2026</p>
-            </div>
-
-            <a href="vacancy_details.php">View Details</a>
-        </div>
+        <?php endif; ?>
 
     </div>
 
 </div>
 
-</body>
-</html>
+<?php include '../includes/footer.php'; ?>

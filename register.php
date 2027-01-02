@@ -38,6 +38,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'Please enter a valid email address.';
 
+    } elseif (
+    $phone !== '' &&
+    !preg_match('/^(?:0|94|\+94)7[0-9]{8}$/', $phone)
+    ) {
+    $error = 'Please enter a valid Sri Lankan mobile number.';
+
+
     } elseif (!in_array($requested_role, $allowed_roles, true)) {
         $error = 'Invalid account type selected.';
 
@@ -292,11 +299,18 @@ button:hover {
     maxlength="150"
     required>
 
+   
+
     <label>Phone Number</label>
 
-    <input type="text"
+    <input
+    type="tel"
     name="phone"
-    maxlength="20">
+    maxlength="12"
+    placeholder="0771234567"
+    pattern="(0|94|\+94)7[0-9]{8}"
+    title="Enter a valid Sri Lankan mobile number (0771234567 or +94771234567)"
+>
 
     <label>Department</label>
 

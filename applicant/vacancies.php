@@ -132,6 +132,7 @@ include '../includes/sidebar.php';
     </div>
 
     <!-- Vacancy Results -->
+     
     <div class="card">
 
         <div class="section-header">
